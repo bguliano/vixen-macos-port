@@ -57,7 +57,8 @@ pub fn status_text(
     let next = items
         .iter()
         .filter(|(item, _, _)| item.enabled)
-        .filter_map(|(item, _, _)| item.next_start(now).filter(|at| at > now).map(|at| (at, item.show_id)))
+        // VIX-4040: one forecast per item picks the show and gives the time shown.
+        .filter_map(|(item, _, _)| item.next_start(now).map(|at| (at, item.show_id)))
         .min_by_key(|(at, _)| *at);
     match next {
         Some((at, show)) => {
@@ -863,7 +864,8 @@ mod tests {
         rig.at(at(2025, 12, 13, 21, 0, 2));
         assert_eq!(rig.scheduler.item_state(0), Some(State::Waiting));
         assert_eq!(*rig.runner.released.lock(), 1);
-        assert_eq!(rig.text(), "Nothing scheduled.... ");
+        // VIX-4040: tomorrow's start is up next.
+        assert_eq!(rig.text(), "Up Next: Xmas on 12/14/2025 7:00:00 PM");
         assert_eq!(
             rig.log(),
             [
@@ -1059,10 +1061,12 @@ mod tests {
         assert_eq!(status_text(true, &rows, &none, &noon), "All Show Disabled");
         let rows = [(&a, State::Waiting, None), (&b, State::Shutdown, Some("B"))];
         assert_eq!(status_text(false, &rows, &none, &noon), "Shutdown: B");
-        // KEEP: nothing is up next once today's start time has passed, or on the end date.
+        // VIX-4040: once today's start has passed, tomorrow's is up next; the end day counts; after its start nothing is left.
         let rows = [(&a, State::Waiting, None)];
-        assert_eq!(status_text(false, &rows, &none, &at(2025, 12, 13, 21, 30, 0)), "Nothing scheduled.... ");
-        assert_eq!(status_text(false, &rows, &none, &at(2025, 12, 31, 12, 0, 0)), "Nothing scheduled.... ");
+        assert_eq!(status_text(false, &rows, &none, &at(2025, 12, 13, 21, 30, 0)), "Up Next: Show not selected on 12/14/2025 7:00:00 PM");
+        assert_eq!(status_text(false, &rows, &none, &at(2025, 12, 31, 12, 0, 0)), "Up Next: Show not selected on 12/31/2025 7:00:00 PM");
+        assert_eq!(status_text(false, &rows, &none, &at(2025, 12, 31, 21, 30, 0)), "Nothing scheduled.... ");
+        assert_eq!(status_text(false, &rows, &none, &at(2025, 11, 20, 12, 0, 0)), "Up Next: Show not selected on 12/1/2025 7:00:00 PM");
         let mut off = evening();
         off.enabled = false;
         assert_eq!(status_text(false, &[(&off, State::Waiting, None)], &none, &noon), "Nothing scheduled.... ");
