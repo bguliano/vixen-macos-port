@@ -1045,6 +1045,49 @@ fn saved_arch_first_edit_synchronizes_corners() {
     }
 }
 
+// Upstream VIX-4045 PreviewCustomPropMatchPropertiesTests: Match Properties keeps a custom prop's top-left corner in
+// place and copies the reference's size at every preview zoom level.
+fn match_prop(left: f64, top: f64, right: f64, bottom: f64, zoom: f64) -> Shape {
+    let mut s = Shape::new_custom_prop(1.0);
+    s.add_light_nodes(&CustomPropLightNode { node: Uuid::from_u128(9), light_size: 2, lights: vec![(left, top), (right, bottom)] });
+    s.layout();
+    s.set_zoom_level(zoom);
+    s
+}
+
+fn prop_location(s: &Shape, i: usize) -> (f64, f64) {
+    let ShapeKind::CustomProp(c) = &s.kind else { panic!("not a custom prop") };
+    let l = c.prop_pixels[i].location;
+    ((l.0 * 1e6).round() / 1e6, (l.1 * 1e6).round() / 1e6)
+}
+
+#[test]
+fn custom_prop_match_keeps_top_left_and_copies_size_at_any_zoom() {
+    for zoom in [1.0, 0.5, 2.0] {
+        let reference = match_prop(100.0, 50.0, 298.0, 148.0, zoom);
+        let mut target = match_prop(400.0, 300.0, 498.0, 348.0, zoom);
+        target.match_shape(&reference);
+        assert_eq!(prop_location(&target, 0), (400.0, 300.0), "zoom {zoom}");
+        assert_eq!(prop_location(&target, 1), (596.0, 396.0), "zoom {zoom}");
+        assert_eq!((target.left(), target.top()), ((400.0 * zoom) as i32, (300.0 * zoom) as i32), "zoom {zoom}");
+        // The reference doesn't change.
+        assert_eq!(prop_location(&reference, 0), (100.0, 50.0));
+        assert_eq!(prop_location(&reference, 1), (298.0, 148.0));
+        assert_eq!(reference.zoom_level, zoom);
+    }
+}
+
+#[test]
+fn custom_prop_match_copies_rotation_without_moving_a_zoomed_target() {
+    let mut reference = match_prop(100.0, 50.0, 298.0, 148.0, 0.5);
+    reference.set_rotation_angle(90);
+    let mut target = match_prop(400.0, 300.0, 498.0, 348.0, 0.5);
+    target.match_shape(&reference);
+    assert_eq!(target.rotation_angle, 90);
+    assert_eq!(prop_location(&target, 0), (400.0, 300.0));
+    assert_eq!(prop_location(&target, 1), (596.0, 396.0));
+}
+
 // ----- hit testing
 
 #[test]
