@@ -980,6 +980,71 @@ fn match_copies_size_and_proportions() {
     assert_eq!(xy(&b), before);
 }
 
+// Upstream VIX-4050 PreviewArchMatchPropertiesTests: an arch loaded from a saved preview matches and edits like a
+// new one (the C# crashed on the first edit after load).
+fn set_point(s: &mut Shape, id: &str, x: i32, y: i32) {
+    s.set_property(id, properties::PropertyValue::Point { x, y }, "").unwrap();
+}
+
+fn set_int(s: &mut Shape, id: &str, v: i32) {
+    s.set_property(id, properties::PropertyValue::Int(v), "").unwrap();
+}
+
+fn saved_arch() -> Shape {
+    let mut s = Shape::new_arch(p(0, 0), None, 1.0);
+    set_point(&mut s, "TopLeft", 120, 100);
+    set_point(&mut s, "BottomRight", 160, 120);
+    set_int(&mut s, "PixelSize", 3);
+    set_int(&mut s, "PixelCount", 7);
+    shape_from_xml(&s.to_xml_named("Shape"))
+}
+
+fn corner(s: &Shape, i: usize) -> (i32, i32, PointType) {
+    (s.points[i].x, s.points[i].y, s.points[i].point_type)
+}
+
+#[test]
+fn saved_arch_matches_dimensions_and_keeps_its_lights() {
+    let mut reference = Shape::new_arch(p(0, 0), None, 1.0);
+    set_point(&mut reference, "TopLeft", 10, 20);
+    set_point(&mut reference, "BottomRight", 90, 50);
+    set_int(&mut reference, "PixelSize", 5);
+    let mut target = saved_arch();
+    let ids: Vec<_> = target.pixels.iter().map(|q| q.node_id).collect();
+    target.match_shape(&reference);
+    assert_eq!((target.arch_width(), target.arch_height(), target.pixel_size()), (80, 30, 5));
+    assert_eq!((target.points[TL].x, target.points[TL].y), (120, 90));
+    assert_eq!((target.points[BR].x, target.points[BR].y), (200, 120));
+    assert_eq!((reference.points[TL].x, reference.points[TL].y), (10, 20));
+    assert_eq!((reference.points[BR].x, reference.points[BR].y), (90, 50));
+    assert_eq!(reference.pixel_size(), 5);
+    assert_eq!(target.pixels.len(), 7);
+    assert_eq!(target.pixels.iter().map(|q| q.node_id).collect::<Vec<_>>(), ids);
+    assert_eq!(corner(&target, TR), (200, 90, PointType::SizeTopRight));
+    assert_eq!(corner(&target, BL), (120, 120, PointType::SizeBottomLeft));
+    set_int(&mut target, "Width", 90);
+    set_int(&mut target, "Height", 40);
+    assert_eq!((target.points[TR].x, target.points[TR].y), (210, 80));
+}
+
+#[test]
+fn saved_arch_first_edit_synchronizes_corners() {
+    for op in 0..3 {
+        let mut target = saved_arch();
+        match op {
+            0 => set_int(&mut target, "Height", 30),
+            1 => set_point(&mut target, "TopLeft", 110, 90),
+            _ => set_point(&mut target, "BottomRight", 170, 130),
+        }
+        let tl = match op { 0 => (120, 90), 1 => (110, 90), _ => (120, 100) };
+        let br = if op == 2 { (170, 130) } else { (160, 120) };
+        assert_eq!((target.points[TL].x, target.points[TL].y), tl, "op {op}");
+        assert_eq!((target.points[BR].x, target.points[BR].y), br, "op {op}");
+        assert_eq!(corner(&target, TR), (br.0, tl.1, PointType::SizeTopRight), "op {op}");
+        assert_eq!(corner(&target, BL), (tl.0, br.1, PointType::SizeBottomLeft), "op {op}");
+    }
+}
+
 // ----- hit testing
 
 #[test]
