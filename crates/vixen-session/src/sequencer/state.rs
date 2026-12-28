@@ -651,7 +651,7 @@ impl SequencerState {
     /// `EditorClosing`: F17, and playback stopping with the window. The window is going, so a settings failure comes back as text for the log. The
     /// recent list is the app's, through `AppModel.editorClosed`.
     pub fn finish_close(&mut self) -> Option<String> {
-        self.core.playback.stop_session(self.playback_id);
+        self.core.playback.close_session(self.playback_id);
         self.session.lock().set_schedule_listener(None);
         self.session.lock().close_video_cache();
         self.save_window_settings().err().map(|e| e.to_string())
